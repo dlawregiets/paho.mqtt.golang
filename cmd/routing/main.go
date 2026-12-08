@@ -90,7 +90,7 @@ func main() {
 	connectionCount := 0
 	clientsCount := 0
 
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		select {
 		case <-brokerLoad:
 			loadCount++

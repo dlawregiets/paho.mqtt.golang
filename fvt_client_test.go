@@ -1621,7 +1621,7 @@ func Test_ResumeSubsMaxInflight(t *testing.T) {
 	memStore := NewOrderedMemoryStore()
 	memStore.Open()
 
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		pub := packets.NewControlPacket(packets.Publish).(*packets.PublishPacket)
 		pub.Qos = qos
 		pub.TopicName = topic
@@ -1641,7 +1641,7 @@ func Test_ResumeSubsMaxInflight(t *testing.T) {
 	timeOut := time.NewTimer(30 * time.Second)
 	defer timeOut.Stop()
 getLoop:
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		select {
 		case <-timeOut.C:
 			t.Errorf("timed out waiting for messages (after receiving %d)", i)

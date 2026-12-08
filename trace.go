@@ -28,8 +28,8 @@ type (
 	// Logger interface allows implementations to provide to this package any
 	// object that implements the methods defined in it.
 	Logger interface {
-		Println(v ...interface{})
-		Printf(format string, v ...interface{})
+		Println(v ...any)
+		Printf(format string, v ...any)
 	}
 
 	// NOOPLogger implements the logger that does not perform any operation
@@ -37,8 +37,8 @@ type (
 	NOOPLogger struct{}
 )
 
-func (NOOPLogger) Println(v ...interface{})               {}
-func (NOOPLogger) Printf(format string, v ...interface{}) {}
+func (NOOPLogger) Println(v ...any)               {}
+func (NOOPLogger) Printf(format string, v ...any) {}
 
 // Internal levels of library output that are initialised to not print
 // anything but can be overridden by programmer

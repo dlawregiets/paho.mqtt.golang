@@ -110,7 +110,7 @@ func Test_resumePublishConcurrentWrite(t *testing.T) {
 		}
 	}()
 	<-started
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		c.resume(false, nil)
 		out := <-c.obound
 		if err := out.p.Write(io.Discard); err != nil {

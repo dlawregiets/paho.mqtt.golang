@@ -86,7 +86,7 @@ func main() {
 
 	c.Subscribe("/go-mqtt/sample", 0, callback)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		text := fmt.Sprintf("this is msg #%d!", i)
 		token := c.Publish("/go-mqtt/sample", 0, false, text)
 		token.Wait()

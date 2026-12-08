@@ -75,7 +75,7 @@ func TestWriteDoesNotMutatePacket(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			p, wire := packetForWriteTest(t, fixture.wire)
 			before, _ := packetForWriteTest(t, fixture.wire)
-			for i := 0; i < 2; i++ {
+			for range 2 {
 				var output bytes.Buffer
 				if err := p.Write(&output); err != nil {
 					t.Fatal(err)
@@ -113,12 +113,10 @@ func TestWriteConcurrent(t *testing.T) {
 			p, wire := packetForWriteTest(t, fixture.wire)
 			var wg sync.WaitGroup
 			start := make(chan struct{})
-			for i := 0; i < 4; i++ {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+			for range 4 {
+				wg.Go(func() {
 					<-start
-					for j := 0; j < 100; j++ {
+					for range 100 {
 						var output bytes.Buffer
 						if err := p.Write(&output); err != nil {
 							t.Error(err)
@@ -129,7 +127,7 @@ func TestWriteConcurrent(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			close(start)
 			wg.Wait()

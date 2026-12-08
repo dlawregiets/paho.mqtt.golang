@@ -66,7 +66,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		text := fmt.Sprintf("this is msg #%d!", i)
 		token := c.Publish("go-mqtt/sample", 0, false, text)
 		token.Wait()

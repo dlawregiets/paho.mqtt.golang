@@ -22,7 +22,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"sync/atomic"
 	"time"
 
 	"github.com/eclipse/paho.mqtt.golang/packets"
@@ -56,12 +55,12 @@ func keepalive(c *client, conn io.Writer) {
 
 			c.logger.Debug("ping check", slog.Float64("secondsSinceLastSent", time.Since(lastSent).Seconds()), slog.String("component", string(PNG)))
 			if time.Since(lastSent) >= time.Duration(c.options.KeepAlive*int64(time.Second)) || time.Since(lastReceived) >= time.Duration(c.options.KeepAlive*int64(time.Second)) {
-				if atomic.LoadInt32(&c.pingOutstanding) == 0 {
+				if c.pingOutstanding.Load() == 0 {
 					c.logger.Debug("keepalive sending ping", slog.String("component", string(PNG)))
 					ping := packets.NewControlPacket(packets.Pingreq).(*packets.PingreqPacket)
 					// We don't want to wait behind large messages being sent, the `Write` call
 					// will block until it is able to send the packet.
-					atomic.StoreInt32(&c.pingOutstanding, 1)
+					c.pingOutstanding.Store(1)
 					if err := ping.Write(conn); err != nil {
 						c.logger.Error(err.Error(), slog.String("component", string(PNG)))
 					}
@@ -69,7 +68,7 @@ func keepalive(c *client, conn io.Writer) {
 					pingSent = time.Now()
 				}
 			}
-			if atomic.LoadInt32(&c.pingOutstanding) > 0 && time.Since(pingSent) >= c.options.PingTimeout {
+			if c.pingOutstanding.Load() > 0 && time.Since(pingSent) >= c.options.PingTimeout {
 				c.logger.Warn("pingresp not received, disconnecting", slog.String("component", string(PNG)))
 				c.internalConnLost(errors.New("pingresp not received, disconnecting")) // no harm in calling this if the connection is already down (or shutdown is in progress)
 				return

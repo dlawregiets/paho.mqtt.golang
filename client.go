@@ -85,7 +85,7 @@ type Client interface {
 	//
 	// For []byte and bytes.Buffer payloads, the underlying bytes are not copied.
 	// Mutating these payloads after calling Publish may lead to data races.
-	Publish(topic string, qos byte, retained bool, payload interface{}) Token
+	Publish(topic string, qos byte, retained bool, payload any) Token
 	// Subscribe starts a new subscription. Provide a MessageHandler to be executed when
 	// a message is published on the topic provided, or nil for the default handler.
 	//
@@ -132,7 +132,7 @@ type Client interface {
 type client struct {
 	lastSent        atomic.Value // time.Time - the last time a packet was successfully sent to network
 	lastReceived    atomic.Value // time.Time - the last time a packet was successfully received from network
-	pingOutstanding int32        // set to 1 if a ping has been sent, but the response has not yet been received
+	pingOutstanding atomic.Int32 // set to 1 if a ping has been sent, but the response has not yet been received
 
 	status connectionStatus // see constants in status.go for values
 
@@ -656,7 +656,7 @@ func (c *client) startCommsWorkers(conn net.Conn, connectionUp connCompletedFn, 
 
 	c.stop = make(chan struct{})
 	if c.options.KeepAlive != 0 {
-		atomic.StoreInt32(&c.pingOutstanding, 0)
+		c.pingOutstanding.Store(0)
 		c.lastReceived.Store(time.Now())
 		c.lastSent.Store(time.Now())
 		c.workers.Add(1)
@@ -691,9 +691,7 @@ func (c *client) startCommsWorkers(conn net.Conn, connectionUp connCompletedFn, 
 	// and copy data across.
 	commsobound := make(chan *PacketAndToken)  // outgoing publish packets
 	commsoboundP := make(chan *PacketAndToken) // outgoing 'priority' packet
-	c.workers.Add(1)
-	go func() {
-		defer c.workers.Done()
+	c.workers.Go(func() {
 		for {
 			select {
 			case msg := <-c.oboundP:
@@ -721,7 +719,7 @@ func (c *client) startCommsWorkers(conn net.Conn, connectionUp connCompletedFn, 
 				return
 			}
 		}
-	}()
+	})
 
 	commsIncomingPub, commsErrors := startComms(c.conn, c, inboundFromStore, commsoboundP, commsobound, c.logger)
 	c.commsStopped = make(chan struct{})
@@ -819,7 +817,7 @@ func (c *client) stopCommsWorkers() chan struct{} {
 //
 // For []byte and bytes.Buffer payloads, the underlying bytes are not copied.
 // Mutating these payloads after calling Publish may lead to data races.
-func (c *client) Publish(topic string, qos byte, retained bool, payload interface{}) Token {
+func (c *client) Publish(topic string, qos byte, retained bool, payload any) Token {
 	token := newToken(packets.Publish).(*PublishToken)
 	c.logger.Debug("enter Publish", slog.String("component", string(CLI)))
 	switch {
@@ -1363,5 +1361,5 @@ func (c *client) persistInbound(m packets.ControlPacket) {
 
 // pingRespReceived will be called by the network routines when a ping response is received
 func (c *client) pingRespReceived() {
-	atomic.StoreInt32(&c.pingOutstanding, 0)
+	c.pingOutstanding.Store(0)
 }
