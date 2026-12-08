@@ -14,31 +14,32 @@
 package mqtt
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 )
 
 // WebsocketOptions are config options for a websocket dialer
 type WebsocketOptions struct {
-	ReadBufferSize  int
+	// Deprecated: coder/websocket does not expose buffer sizing, so this is ignored.
+	ReadBufferSize int
+	// Deprecated: coder/websocket does not expose buffer sizing, so this is ignored.
 	WriteBufferSize int
 	Proxy           ProxyFunction
 }
 
 type ProxyFunction func(req *http.Request) (*url.URL, error)
 
-// NewWebsocket returns a new websocket and returns a net.Conn compatible interface using the gorilla/websocket package
+// NewWebsocket returns a new websocket and returns a net.Conn compatible interface using the coder/websocket package
 func NewWebsocket(host string, tlsc *tls.Config, timeout time.Duration, requestHeader http.Header, options *WebsocketOptions) (net.Conn, error) {
 	if timeout == 0 { // should not happen as client.go now honours the docs "duration of 0 never times out" and sets timeout to max duration
-		WARN.Println(CLI, fmt.Sprintf("Websocket timeout was 0"))
+		WARN.Println(CLI, "Websocket timeout was 0")
 		timeout = 10 * time.Second
 	}
 
@@ -49,85 +50,47 @@ func NewWebsocket(host string, tlsc *tls.Config, timeout time.Duration, requestH
 	if options.Proxy == nil {
 		options.Proxy = http.ProxyFromEnvironment
 	}
-	dialer := &websocket.Dialer{
-		Proxy:             options.Proxy,
-		HandshakeTimeout:  timeout,
-		EnableCompression: false,
-		TLSClientConfig:   tlsc,
-		Subprotocols:      []string{"mqtt"},
-		ReadBufferSize:    options.ReadBufferSize,
-		WriteBufferSize:   options.WriteBufferSize,
+
+	transport := &http.Transport{
+		Proxy:           options.Proxy,
+		TLSClientConfig: tlsc,
 	}
+	defer transport.CloseIdleConnections()
 
-	ws, resp, err := dialer.Dial(host, requestHeader)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 
+	ws, resp, err := websocket.Dial(ctx, host, &websocket.DialOptions{
+		HTTPClient:   &http.Client{Transport: transport},
+		HTTPHeader:   requestHeader,
+		Subprotocols: []string{"mqtt"},
+	})
 	if err != nil {
 		if resp != nil {
-			WARN.Println(CLI, fmt.Sprintf("Websocket handshake failure. StatusCode: %d. Body: %s", resp.StatusCode, resp.Body))
+			WARN.Println(CLI, fmt.Sprintf("Websocket handshake failure. StatusCode: %d", resp.StatusCode))
 		}
 		return nil, err
 	}
 
-	wrapper := &websocketConnector{
-		Conn: ws,
-	}
-	return wrapper, err
+	// NetConn disables coder/websocket's default 32KiB read limit and adapts the
+	// connection to net.Conn (including deadlines).
+	return &wsConn{
+		Conn: websocket.NetConn(context.Background(), ws, websocket.MessageBinary),
+		ws:   ws,
+	}, nil
 }
 
-// websocketConnector is a websocket wrapper so it satisfies the net.Conn interface so it is a
-// drop in replacement of the golang.org/x/net/websocket package.
-// Implementation guide taken from https://github.com/gorilla/websocket/issues/282
-type websocketConnector struct {
-	*websocket.Conn
-	r   io.Reader
-	rio sync.Mutex
-	wio sync.Mutex
+// wsConn adapts the net.Conn from websocket.NetConn so that Close does not wait
+// for the WebSocket close handshake. websocket.Conn.Close waits up to 5s for the
+// peer to answer, which stalls disconnect when a read is in flight; gorilla did
+// not wait, and MQTT has already signalled a graceful close with DISCONNECT.
+type wsConn struct {
+	net.Conn
+	ws *websocket.Conn
 }
 
-// SetDeadline sets both the read and write deadlines
-func (c *websocketConnector) SetDeadline(t time.Time) error {
-	if err := c.SetReadDeadline(t); err != nil {
-		return err
-	}
-	err := c.SetWriteDeadline(t)
-	return err
-}
-
-// Write writes data to the websocket
-func (c *websocketConnector) Write(p []byte) (int, error) {
-	c.wio.Lock()
-	defer c.wio.Unlock()
-
-	err := c.WriteMessage(websocket.BinaryMessage, p)
-	if err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
-// Read reads the current websocket frame
-func (c *websocketConnector) Read(p []byte) (int, error) {
-	c.rio.Lock()
-	defer c.rio.Unlock()
-	for {
-		if c.r == nil {
-			// Advance to next message.
-			var err error
-			_, c.r, err = c.NextReader()
-			if err != nil {
-				return 0, err
-			}
-		}
-		n, err := c.r.Read(p)
-		if err == io.EOF {
-			// At end of message.
-			c.r = nil
-			if n > 0 {
-				return n, nil
-			}
-			// No data read, continue to next message.
-			continue
-		}
-		return n, err
-	}
+func (c *wsConn) Close() error {
+	// Abort first so the cleanup below cannot wait on the close handshake.
+	_ = c.ws.CloseNow()
+	return c.Conn.Close()
 }

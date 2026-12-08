@@ -62,10 +62,10 @@ Go Sync
 * License: BSD 3-Clause style license and patent grant.
 * Project: https://cs.opensource.google/go/x/sync/
 
-Gorilla Websockets v1.4.2
+Coder Websockets v1.8.15
 
-* License: BSD 2-Clause "Simplified" License
-* Project: https://github.com/gorilla/websocket
+* License: ISC
+* Project: https://github.com/coder/websocket
 
 ## Cryptography
 
